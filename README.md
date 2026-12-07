@@ -1,8 +1,10 @@
-# DOOM — Garmin Instinct 3 Solar (Connect IQ watch app)
+# DOOM — Garmin Instinct 3 Solar & Forerunner 745 (Connect IQ watch app)
 
-A Connect IQ watch app that brings a Doom-like experience to the Garmin
-Instinct 3 Solar (black & white Memory-In-Pixel display, 176x176). It is
-written entirely in Monkey C for the Connect IQ SDK.
+A Connect IQ watch app that brings a Doom-like experience to:
+- **Garmin Instinct 3 Solar** (black & white Memory-In-Pixel display, 176x176)
+- **Garmin Forerunner 745** (64-color round display, 240x240)
+
+Written entirely in Monkey C for the Connect IQ SDK.
 
 ## Important: what this is (and isn't)
 
@@ -11,23 +13,50 @@ compiling arbitrary C code, and apps have no general file-system access, so the
 original id Tech 1 engine cannot be loaded with a real DOOM WAD on this
 platform. This port is therefore a **Doom-inspired raycasting engine**
 (Wolf3D/Doom style: tile map, player, hitscan shooting, doors, enemies)
-written from scratch in Monkey C, targeted at the Instinct 3's 176x176
-two-color display, with the exact control mapping you asked for.
+written from scratch in Monkey C, with device-specific rendering for each
+platform's display capabilities.
+
+## Device-Specific Features
+
+| Feature | Instinct 3 Solar | Forerunner 745 |
+|---------|------------------|----------------|
+| Display | 176x176 B&W MIP | 240x240 round, 64-color |
+| Rendering | Dithered B&W | Full color palettes |
+| Color Settings | N/A | **8 built-in palettes** (Classic, Doom, Hell, Matrix, Cold, Sunset, Amber, RGB) |
+| Menu Access | MENU button / hold UP | MENU button |
+| Launcher Icon | 62x62 | 40x40 |
+
+## Color Palettes (Forerunner 745 only)
+
+The FR745 version includes a **Color Settings** menu (accessible from the pause menu → COLORS) with 8 built-in palettes:
+
+| Palette | Description |
+|---------|-------------|
+| **Classic B&W** | Original black & white look |
+| **Doom Brown** | Doom-style brown/gray walls, gold HUD |
+| **Hell Red** | Red/orange hell theme, black enemies |
+| **Matrix Green** | Green terminal aesthetic |
+| **Cold Blue** | Ice/cyberpunk blue theme |
+| **Sunset** | Purple/orange sunset colors |
+| **Amber Mono** | Amber monochrome |
+| **RGB Test** | Full color test pattern |
+
+Your selection is saved persistently via `Application.Storage`.
 
 ## Controls
 
-| Action | Button / gesture |
-|--------|------------------|
-| Move forwards | **UP** |
-| Move backwards | **DOWN** (when no turn direction is selected) |
-| Turn 10° | **BACK** to pick a direction (shown at top of screen: `TURN:<` / `TURN:>`), then **DOWN** turns 10° in that direction. With nothing selected, DOWN walks backwards. |
-| Fire | **SELECT** (GPS button, `KEY_START`/`KEY_ENTER`) |
-| Open door | **LIGHT** button. If your watch swallows the LIGHT button (firmware uses it for the backlight), **hold DOWN** instead — it opens the door too. |
-| In-game menu | **MENU button** (toggles the pause menu: RESUME / QUIT). On devices that deliver press/release pairs a **long hold (~0.6s) of UP** also opens it. Choosing QUIT exits the app entirely. |
-| Enemies | Black imps with white eyes (6 on the map). Distance-shaded walls/imps: solid up close, checkerboard dither for mid-range, sparse dots near the fog edge. Line of sight is wall-checked, so imps hide behind corners. |
-| Quit the app | From the pause menu, choose **QUIT** |
+| Action | Instinct 3 | Forerunner 745 |
+|--------|------------|----------------|
+| Move forwards | **UP** | **UP** |
+| Move backwards | **DOWN** (no turn selected) | **DOWN** (no turn selected) |
+| Turn 10° | **BACK** to pick direction, then **DOWN** | **DOWN** (with turn selected) |
+| Fire | **SELECT** (GPS) | **ENTER** (select button) |
+| Open door | **LIGHT** / hold DOWN | **DOWN** (hold) |
+| In-game menu | **MENU button** / hold UP | **MENU button** |
+| Color menu | N/A | Pause menu → COLORS |
+| Quit | Pause menu → QUIT | Pause menu → QUIT |
 
-HUD at the top shows the selected turn direction, HP and AMMO.
+HUD shows turn direction, HP and AMMO at bottom of screen (safe zone).
 
 ## Instinct 3 runtime findings (firmware 14.15 / CIQ 6.0.2)
 
@@ -64,18 +93,20 @@ stack traces — all are why the first versions crashed on launch:
 
 ```
 manifest.xml        Connect IQ manifest (product id, min API level)
-monkey.jungle       Jungle build config
+monkey.jungle       Jungle build config (device-specific resource paths)
 build.settings      CIQ Studio project settings
 source/
   DoomApp.mc        App.AppBase entry point
-  DoomView.mc       View, render loop, input, in-game menu
+  DoomView.mc       View, render loop, input, in-game menu, color menu
   DoomDelegate.mc   InputDelegate: key handling + hold detection
   DoomEngine.mc     Raycasting engine: map, player, movement, shooting, doors
+  ColorSettings.mc  Palette management & persistent storage
 resources/
-  drawables/        launcher icon
+  drawables/        Instinct 3 launcher icon (62x62)
   strings/          app name
-  fonts/            custom bitmap fonts (BMText) — the ONLY text API that
-                    works on Instinct 3 (see "runtime findings" above)
+  fonts/            custom bitmap fonts (BMText) — only text API on Instinct 3
+resources-fr745/
+  drawables/        FR745 launcher icon (40x40)
 tools/
   genfont.py        regenerates resources/fonts with PIL (embedded bitmap
                     font -> BMText fnt + atlas png, 1x and 2x)
@@ -96,28 +127,58 @@ You need the Garmin Connect IQ SDK installed (`monkeyc`, `monkeydo`, and a
 developer key `developer_key.der`). Device definitions must be installed at
 `~/.Garmin/ConnectIQ/Devices/`.
 
+You need the Garmin Connect IQ SDK installed (`monkeyc`, `monkeydo`, and a
+developer key `developer_key.der`). Device definitions must be installed at
+`~/.Garmin/ConnectIQ/Devices/`.
+
 ```bash
 cd /home/arturo/garmin/doom-instinct3
 export PATH=/path/to/connectiq-sdk-9.2.0/bin:$PATH
 export CONNECT_IQ_DEVICES_HOME=~/.Garmin/ConnectIQ/Devices
+```
 
+### Build for Instinct 3 Solar
+
+```bash
 # 1. Build the PRG (sideload-ready, signed) — uses the 4096-bit key
 monkeyc -d instinct3solar45mm -f monkey.jungle -o bin/Doom.prg -y developer_key4096.der -w
 
 # 2. Run in the Connect IQ simulator
 connectiq &                       # start the simulator (needs X11 display)
 monkeydo bin/Doom.prg instinct3solar45mm
+
+# 3. Build .iq for Connect IQ Store (multi-device)
+monkeyc -e -r -o bin/Doom_i3.iq -f monkey.jungle -y developer_key4096.der -w -d instinct3solar45mm
 ```
 
-### Device id
+### Build for Forerunner 745
 
-The manifest declares product `instinct3solar45mm` — this SDK product id covers
-both Instinct 3 Solar 45mm and 50mm (176×176 MIP, black & white, API level 5.1).
+```bash
+# 1. Build the PRG (sideload-ready, signed)
+monkeyc -d fr745 -f monkey.jungle -o bin/Doom_fr745.prg -y developer_key4096.der -w
+
+# 2. Run in the Connect IQ simulator
+connectiq &
+monkeydo bin/Doom_fr745.prg fr745
+
+# 3. Build .iq for Connect IQ Store
+monkeyc -e -r -o bin/Doom_fr745.iq -f monkey.jungle -y developer_key4096.der -w -d fr745
+```
+
+### Device IDs
+
+| Device | Product ID | Screen | Colors | API Level |
+|--------|------------|--------|--------|-----------|
+| Instinct 3 Solar 45/50mm | `instinct3solar45mm` | 176×176 B&W MIP | 2 (B&W) | 5.1 |
+| Forerunner 745 | `fr745` | 240×240 round | 64 | 3.0 |
+
+The manifest includes both products with `minApiLevel="3.0.0"`.
 
 ### Building the .iq for the Connect IQ Store
 
 ```bash
-monkeyc -e -r -o bin/Doom.iq -f monkey.jungle -y developer_key4096.der -w
+# Multi-device .iq (both devices)
+monkeyc -e -r -o bin/Doom_multi.iq -f monkey.jungle -y developer_key4096.der -w
 ```
 
 **Important:** The Connect IQ SDK's `.iq` export requires a **4096-bit RSA key**.
@@ -130,19 +191,6 @@ openssl pkcs8 -topk8 -in developer_key4096.pem -outform DER -nocrypt -out develo
 
 A 2048-bit key works for `.prg` sideloading but the `.iq` export will fail
 with "Failed to extract developer signature for export" unless you use 4096-bit.
-
-Steps for store submission:
-
-1. Build `bin/Doom.iq` with the 4096-bit key (see above)
-2. Register at https://developer.garmin.com/connect-iq/
-3. Optionally replace `developer_key4096.der` with your Garmin-issued key
-4. Upload `bin/Doom.iq` at https://developer.garmin.com/connect-iq/submit-an-app/
-
-### Installing on a real watch
-
-Sideload the produced `bin/Doom.prg` through the Connect IQ app on your phone
-(or via Garmin Express), then launch "DOOM - Instinct 3" from the watch's app
-list.
 
 ## Notes
 

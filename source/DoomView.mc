@@ -1,56 +1,60 @@
 //
-// DOOM for Garmin Connect IQ - Instinct 3 Solar
-// Main view: render loop (timer driven) + input handling + in-game menu.
-//
-// CONTROLS (see README.md):
-//   UP          : move forward
-//   DOWN        : turn 10 deg in selected direction, else move back
-//   BACK        : cycle selected turn direction (shown at top of screen)
-//   SELECT/GPS  : fire
-//   LIGHT       : open door (if the watch swallows the LIGHT button, hold DOWN)
-//   hold UP     : in-game menu (RESUME / QUIT; QUIT exits the app)
+// DoomView — Main view with color palette support for FR745
+// Handles both Instinct 3 (176x176 B&W) and FR745 (240x240 color round)
 //
 
 using Toybox.Graphics as Gfx;
 using Toybox.WatchUi as Ui;
 using Toybox.Timer as Timer;
 using Toybox.Lang as Lang;
+using Toybox.System as Sys;
 
-const HUD_H = 34;       // top reserve: view starts below the status ring arc
-const HUD_SAFE = 26;    // bottom reserve: HUD text strip above the bezel edge
-// The firmware clamps tiny timer intervals (watchdog warns under ~100ms).
+const HUD_H = 34;       // top reserve: view starts below status ring
+const HUD_SAFE = 26;    // bottom reserve: HUD text strip
 const TIMER_MS = 200;
+
+// Menu states
+const MENU_NONE = 0;
+const MENU_MAIN = 1;    // Resume / Quit
+const MENU_COLORS = 2;  // Color palette selector
 
 class DoomView extends Ui.View {
     var mEngine;
     var mTimer;
     var mMenuOpen = false;
-    var mMenuSel = 0;       // 0 = Resume, 1 = Quit
+    var mMenuState = MENU_NONE;
+    var mMenuSel = 0;
     var mHitFlash = 0;
     var mW = 0;
     var mH = 0;
-    var mFontS = null;      // custom BMFont resource; the Instinct 3 firmware
-    var mFontB = null;      // rejects every built-in FONT_* constant at runtime
+    var mIsRound = false;
+    var mIsColor = false;
+    var mFontS = null;
+    var mFontB = null;
+    var mColorNames = [];
+    var mColorKeys = [];
 
     function initialize() {
         View.initialize();
         mEngine = new DoomEngine();
         mEngine.initialize();
         mTimer = new Timer.Timer();
+
+        // Load fonts
         mFontS = Ui.loadResource(Rez.Fonts.DoomSmall);
         mFontB = Ui.loadResource(Rez.Fonts.DoomBig);
-    }
 
-    function drawTextS(dc, x, y, text) {
-        if (mFontS != null) {
-            dc.drawText(x, y, mFontS, text, Gfx.TEXT_JUSTIFY_LEFT);
+        // Build color palette list for menu
+        mColorKeys = ColorSettings.getPaletteKeys();
+        mColorNames = [];
+        var i;
+        for (i = 0; i < mColorKeys.size(); i++) {
+            mColorNames.add(ColorSettings.getDisplayName(mColorKeys[i]));
         }
-    }
 
-    function drawTextB(dc, x, y, text) {
-        if (mFontB != null) {
-            dc.drawText(x, y, mFontB, text, Gfx.TEXT_JUSTIFY_LEFT);
-        }
+        // Apply saved palette
+        var palette = ColorSettings.getPalette(null);
+        mEngine.setPalette(palette);
     }
 
     function onShow() {
@@ -62,34 +66,42 @@ class DoomView extends Ui.View {
     }
 
     function onTimer() {
-        if (mHitFlash > 0) {
-            mHitFlash = mHitFlash - 1;
-        }
+        if (mHitFlash > 0) { mHitFlash = mHitFlash - 1; }
         Ui.requestUpdate();
     }
 
     // ---- Input entry points (called by DoomDelegate) ----
 
-    function isMenuOpen() {
-        return mMenuOpen;
+    function isMenuOpen() { return mMenuOpen; }
+
+    function menuKey(key) {
+        if (mMenuState == MENU_COLORS) {
+            return menuColorKey(key);
+        }
+        // Main menu: Resume / Quit
+        if (key == Ui.KEY_UP) { mMenuSel = 0; }
+        else if (key == Ui.KEY_DOWN) { mMenuSel = 1; }
+        else if (key == Ui.KEY_MENU) { mMenuOpen = false; mMenuState = MENU_NONE; }
+        else if (key == Ui.KEY_ENTER || key == Ui.KEY_START) {
+            if (mMenuSel == 0) { mMenuOpen = false; mMenuState = MENU_NONE; }
+            else { quitGame(); }
+        }
+        Ui.requestUpdate();
+        return true;
     }
 
-    // Key while the in-game menu is open. Returns true (event consumed),
-    // so BACK cannot exit the app from inside the menu.
-    function menuKey(key) {
-        if (key == Ui.KEY_UP) {
+    function menuColorKey(key) {
+        var n = mColorKeys.size();
+        if (key == Ui.KEY_UP) { mMenuSel = (mMenuSel + n - 1) % n; }
+        else if (key == Ui.KEY_DOWN) { mMenuSel = (mMenuSel + 1) % n; }
+        else if (key == Ui.KEY_MENU) { mMenuState = MENU_MAIN; mMenuSel = 0; }
+        else if (key == Ui.KEY_ENTER || key == Ui.KEY_START) {
+            var keyName = mColorKeys[mMenuSel];
+            ColorSettings.setCurrentPaletteName(keyName);
+            var palette = ColorSettings.getPalette(keyName);
+            mEngine.setPalette(palette);
+            mMenuState = MENU_MAIN;
             mMenuSel = 0;
-        } else if (key == Ui.KEY_DOWN) {
-            mMenuSel = 1;
-        } else if (key == Ui.KEY_MENU) {
-            // MENU (or its hold on older firmware) closes the menu = resume
-            mMenuOpen = false;
-        } else if (key == Ui.KEY_ENTER || key == Ui.KEY_START) {
-            if (mMenuSel == 0) {
-                mMenuOpen = false;
-            } else {
-                quitGame();
-            }
         }
         Ui.requestUpdate();
         return true;
@@ -97,7 +109,22 @@ class DoomView extends Ui.View {
 
     function openMenu() {
         mMenuOpen = true;
+        mMenuState = MENU_MAIN;
         mMenuSel = 0;
+        Ui.requestUpdate();
+    }
+
+    function openColorMenu() {
+        mMenuOpen = true;
+        mMenuState = MENU_COLORS;
+        // Set selection to current palette
+        var cur = ColorSettings.getCurrentPaletteName();
+        var idx = 0;
+        var i;
+        for (i = 0; i < mColorKeys.size(); i++) {
+            if (mColorKeys[i] == cur) { idx = i; break; }
+        }
+        mMenuSel = idx;
         Ui.requestUpdate();
     }
 
@@ -106,118 +133,132 @@ class DoomView extends Ui.View {
         Ui.requestUpdate();
     }
 
-    // One press of a game key (no hold distinction here).
     function keyAction(key) {
-        if (key == Ui.KEY_UP) {
-            mEngine.moveForward();
-        } else if (key == Ui.KEY_DOWN) {
+        if (key == Ui.KEY_UP) { mEngine.moveForward(); }
+        else if (key == Ui.KEY_DOWN) {
             if (mEngine.getTurn() != :none) {
-                // Turn 10 deg in the selected direction
-                if (mEngine.getTurn() == :left) {
-                    mEngine.turn(-10);
-                } else {
-                    mEngine.turn(10);
-                }
-            } else {
-                // No selection: move backwards
-                mEngine.moveBack();
-            }
-        } else if (key == Ui.KEY_ESC) {
-            // BACK: cycle selected turn direction, shown at top
-            mEngine.cycleTurn();
-        } else if (key == Ui.KEY_START || key == Ui.KEY_ENTER) {
-            // Fire: GPS (START) / SELECT (ENTER) button
+                if (mEngine.getTurn() == :left) { mEngine.turn(-10); }
+                else { mEngine.turn(10); }
+            } else { mEngine.moveBack(); }
+        }
+        else if (key == Ui.KEY_ESC) { mEngine.cycleTurn(); }
+        else if (key == Ui.KEY_START || key == Ui.KEY_ENTER) {
             mEngine.fire();
             mHitFlash = 4;
-        } else if (key == Ui.KEY_LIGHT) {
-            // Open door if the LIGHT button is delivered
-            mEngine.toggleDoor();
-        } else {
-            return;
         }
+        else if (key == Ui.KEY_LIGHT) { mEngine.toggleDoor(); }
+        else { return; }
         Ui.requestUpdate();
     }
 
-    function quitGame() {
-        // Pop the base view; backing out of the base page terminates the app.
-        Ui.popView(Ui.SLIDE_IMMEDIATE);
+    function quitGame() { Ui.popView(Ui.SLIDE_IMMEDIATE); }
+
+    function drawTextS(dc, x, y, text) {
+        if (mFontS != null) { dc.drawText(x, y, mFontS, text, Gfx.TEXT_JUSTIFY_LEFT); }
+    }
+
+    function drawTextC(dc, x, y, text) {
+        if (mFontS != null) { dc.drawText(x, y, mFontS, text, Gfx.TEXT_JUSTIFY_CENTER); }
+    }
+
+    function drawTextB(dc, x, y, text) {
+        if (mFontB != null) { dc.drawText(x, y, mFontB, text, Gfx.TEXT_JUSTIFY_LEFT); }
     }
 
     function drawHud(dc) {
-        // The ring covers the top arc and the bezel clips the screen corners,
-        // so the HUD lives in a centered strip at the bottom.
-        dc.setColor(Gfx.COLOR_BLACK, Gfx.COLOR_WHITE);
-        drawTextC(dc, mW / 2, mH - 22,
-            "HP:" + mEngine.getHealth() + "  AMMO:" + mEngine.getAmmo());
-        var turnText = "T:-";
-        if (mEngine.getTurn() == :left) {
-            turnText = "T:<";
-        } else if (mEngine.getTurn() == :right) {
-            turnText = "T:>";
-        }
-        drawTextC(dc, mW / 2, mH - 11, turnText);
-    }
+        var p = mEngine.mPalette;
+        if (p == null) { p = ColorSettings.getPalette(null); }
+        dc.setColor(p[:hudText], p[:hudBg]);
 
-    // Centered text in the safe strip (mFontS guards against null loads).
-    function drawTextC(dc, cx, y, text) {
-        if (mFontS != null) {
-            dc.drawText(cx, y, mFontS, text, Gfx.TEXT_JUSTIFY_CENTER);
-        }
+        // Top: turn direction
+        var turn = mEngine.getTurn();
+        var turnText = "T:-";
+        if (turn == :left) { turnText = "T:<"; }
+        else if (turn == :right) { turnText = "T:>"; }
+        drawTextC(dc, mW / 2, HUD_H - 4, turnText);
+
+        // Bottom: HP and Ammo (safe zone above bezel)
+        var stats = "HP:" + mEngine.getHealth() + "  AMMO:" + mEngine.getAmmo();
+        drawTextC(dc, mW / 2, mH - HUD_SAFE, stats);
     }
 
     function drawMenu(dc) {
-        var mw = 118;
-        var mh = 76;
-        var mx = Math.floor((mW - mw) / 2).toNumber();
-        var my = Math.floor((mH - mh) / 2).toNumber();
-        dc.setColor(Gfx.COLOR_BLACK, Gfx.COLOR_BLACK);
+        var p = mEngine.mPalette;
+        if (p == null) { p = ColorSettings.getPalette(null); }
+        dc.setColor(p[:menuBg], p[:menuBg]);
+
+        var mw, mh, mx, my;
+        if (mIsRound) {
+            // Round screen: center a circle-ish menu
+            mw = (mW * 3) / 4;
+            mh = (mH * 2) / 3;
+        } else {
+            mw = 118; mh = 76;
+        }
+        mx = Math.floor((mW - mw) / 2).toNumber();
+        my = Math.floor((mH - mh) / 2).toNumber();
+
         dc.fillRectangle(mx, my, mw, mh);
-        dc.setColor(Gfx.COLOR_WHITE, Gfx.COLOR_BLACK);
-        drawTextB(dc, mx + 10, my + 6, "INGAME MENU");
-        var items = ["RESUME", "QUIT"];
-        var i;
-        var item;
-        for (i = 0; i < items.size(); i++) {
-            item = items[i];
-            if (i == mMenuSel) {
-                item = "> " + item;
+        dc.setColor(p[:menuText], p[:menuBg]);
+
+        if (mMenuState == MENU_COLORS) {
+            drawTextC(dc, mx + mw / 2, my + 10, "COLOR PALETTE");
+            var i;
+            for (i = 0; i < mColorNames.size(); i++) {
+                var item = mColorNames[i];
+                if (i == mMenuSel) { item = "> " + item + " <"; }
+                drawTextC(dc, mx + mw / 2, my + 30 + i * 18, item);
             }
-            drawTextB(dc, mx + 10, my + 32 + i * 24, item);
+            drawTextC(dc, mx + mw / 2, my + mh - 12, "MENU=Back  ENTER=Select");
+        } else {
+            drawTextC(dc, mx + mw / 2, my + 10, "PAUSED");
+            var items = ["RESUME", "QUIT", "COLORS"];
+            var i;
+            for (i = 0; i < items.size(); i++) {
+                var item = items[i];
+                if (i == mMenuSel) { item = "> " + item + " <"; }
+                drawTextC(dc, mx + mw / 2, my + 30 + i * 18, item);
+            }
+            drawTextC(dc, mx + mw / 2, my + mh - 12, "MENU=Resume  ENTER=Select");
         }
     }
 
     function onUpdate(dc) {
         View.onUpdate(dc);
-        mW = dc.getWidth();
-        mH = dc.getHeight();
+        // Detect device capabilities on first frame
+        if (mW == 0) {
+            mW = dc.getWidth();
+            mH = dc.getHeight();
+            mIsRound = (mW == mH && mW >= 240);  // FR745 is 240x240 round
+            mIsColor = (mW > 176 || mH > 176);   // FR745 is 240x240 color
+        }
         var viewH = mH - HUD_H - HUD_SAFE;
 
-        // Clear screen (white paper)
-        dc.setColor(Gfx.COLOR_WHITE, Gfx.COLOR_WHITE);
+        // Clear entire screen with palette background
+        var p = mEngine.mPalette;
+        if (p == null) { p = ColorSettings.getPalette(null); }
+        dc.setColor(p[:bg], p[:bg]);
         dc.clear();
 
-        // Game world below the HUD
+        // Game world
         mEngine.render(dc, 0, HUD_H, mW, viewH);
         mEngine.renderSprites(dc, 0, HUD_H, mW, viewH);
 
-        // Crosshair at screen center
+        // Crosshair
         var cx = Math.floor(mW / 2).toNumber();
         var cy = Math.floor(HUD_H + viewH / 2).toNumber();
-        dc.setColor(Gfx.COLOR_BLACK, Gfx.COLOR_WHITE);
-        dc.drawLine(cx - 3, cy, cx + 3, cy);
-        dc.drawLine(cx, cy - 3, cx, cy + 3);
+        dc.setColor(p[:crosshair], p[:bg]);
+        dc.drawLine(cx - 4, cy, cx + 4, cy);
+        dc.drawLine(cx, cy - 4, cx, cy + 4);
 
-        drawHud(dc);
-
-        // Muzzle-flash style hit feedback (whole-screen inversion for a few frames)
+        // Hit flash
         if (mHitFlash > 0) {
-            dc.setColor(Gfx.COLOR_BLACK, Gfx.COLOR_BLACK);
+            dc.setColor(p[:hitFlash], p[:hitFlash]);
             dc.fillRectangle(0, 0, mW, mH);
         }
 
-        // Pause menu overlay
-        if (mMenuOpen) {
-            drawMenu(dc);
-        }
+        drawHud(dc);
+
+        if (mMenuOpen) { drawMenu(dc); }
     }
 }

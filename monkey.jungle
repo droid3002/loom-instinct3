@@ -1,1 +1,2 @@
 project.manifest = manifest.xml
+fr745.resourcePath = resources-fr745;resources

@@ -1,5 +1,5 @@
 //
-// DOOM for Garmin Connect IQ - Instinct 3 Solar (black & white, 176x176)
+// Loom for Garmin Connect IQ - Instinct 2/3 Solar and Forerunner 745
 //
 // Application entry point. Connect IQ watch apps are driven by
 // App.AppBase.getInitialView(), which returns the view stack to push on launch.

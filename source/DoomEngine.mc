@@ -1,7 +1,7 @@
 //
-// DoomEngine — Color raycasting engine for Loom
+// DoomEngine — Raycasting engine for Loom
 // Supports multiple color palettes via ColorSettings.
-// Works on both B&W (Instinct 3) and color (Forerunner 745) devices.
+// Works on B&W (Instinct 2/3 Solar) and color (Forerunner 745) devices.
 //
 
 using Toybox.Graphics as Gfx;

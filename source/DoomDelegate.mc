@@ -1,11 +1,11 @@
 //
-// DOOM for Garmin Connect IQ - Instinct 3 Solar
+// Loom for Garmin Connect IQ - Instinct 2/3 Solar and Forerunner 745
 // Input delegate. Views never receive key events in Connect IQ; they go to
 // the delegate returned with the view from AppBase.getInitialView().
 //
 // CONTROLS:
 //   UP press          : move forward
-//   UP hold (~0.6s)   : in-game menu (RESUME / QUIT)
+//   UP hold (~0.6s)   : in-game menu (RESUME / QUIT, COLORS on FR745)
 //   DOWN press        : turn 10 deg in selected direction, else move back
 //   DOWN hold         : open door (fallback when LIGHT is not delivered)
 //   BACK press        : cycle selected turn direction (consumed, app stays)
@@ -56,9 +56,13 @@ class DoomDelegate extends Ui.InputDelegate {
         var ptype = keyEvent.getType();
 
         // While the menu is open, consume everything: the menu never lets
-        // BACK through, so it cannot quit the app by accident.
+        // BACK through, so it cannot quit the app by accident. Ignore release
+        // events or releasing a hold-to-menu gesture also changes the selection.
         if (mView.isMenuOpen()) {
-            return mView.menuKey(key);
+            if (ptype == Ui.PRESS_TYPE_DOWN || ptype == Ui.PRESS_TYPE_ACTION) {
+                return mView.menuKey(key);
+            }
+            return true;
         }
 
         // Key released: end hold detection.

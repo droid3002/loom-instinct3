@@ -3,9 +3,11 @@
     <iq:application entry="DoomApp" id="f60aa97406de642bea87e32d8e972c8a" launcherIcon="@Drawables.Icon"
         minApiLevel="3.0.0" name="@Strings.AppName" type="watch-app">
         <iq:products>
-            <!-- Instinct 3 Solar 45mm / 50mm (176x176 MIP, API level 5.1) -->
+            <!-- Instinct 2 / Solar / Dual Power / dezl (176x176 B&W) -->
+            <iq:product id="instinct2"/>
+            <!-- Instinct 3 Solar 45mm / 50mm (176x176 B&W MIP) -->
             <iq:product id="instinct3solar45mm"/>
-            <!-- Forerunner 745 (240x240 round, 64-color, API level 5.1+) -->
+            <!-- Forerunner 745 (240x240 round, 64-color) -->
             <iq:product id="fr745"/>
         </iq:products>
         <iq:languages>

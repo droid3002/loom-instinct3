@@ -1,6 +1,6 @@
 //
 // DoomView — Main view with color palette support for FR745
-// Handles both Instinct 3 (176x176 B&W) and FR745 (240x240 color round)
+// Handles Instinct 2/3 Solar (176x176 B&W) and FR745 (240x240 color round)
 //
 
 using Toybox.Graphics as Gfx;
@@ -15,7 +15,7 @@ const TIMER_MS = 200;
 
 // Menu states
 const MENU_NONE = 0;
-const MENU_MAIN = 1;    // Resume / Quit
+const MENU_MAIN = 1;    // Resume / Quit (plus Colors on FR745)
 const MENU_COLORS = 2;  // Color palette selector
 
 class DoomView extends Ui.View {
@@ -78,13 +78,26 @@ class DoomView extends Ui.View {
         if (mMenuState == MENU_COLORS) {
             return menuColorKey(key);
         }
-        // Main menu: Resume / Quit
-        if (key == Ui.KEY_UP) { mMenuSel = 0; }
-        else if (key == Ui.KEY_DOWN) { mMenuSel = 1; }
-        else if (key == Ui.KEY_MENU) { mMenuOpen = false; mMenuState = MENU_NONE; }
-        else if (key == Ui.KEY_ENTER || key == Ui.KEY_START) {
-            if (mMenuSel == 0) { mMenuOpen = false; mMenuState = MENU_NONE; }
-            else { quitGame(); }
+
+        // B&W devices keep the original RESUME / QUIT menu. Color devices
+        // additionally get COLORS; the drawn order and these indexes must match.
+        var itemCount = mIsColor ? 3 : 2;
+        if (key == Ui.KEY_UP) {
+            mMenuSel = (mMenuSel + itemCount - 1) % itemCount;
+        } else if (key == Ui.KEY_DOWN) {
+            mMenuSel = (mMenuSel + 1) % itemCount;
+        } else if (key == Ui.KEY_MENU || key == Ui.KEY_ESC) {
+            mMenuOpen = false;
+            mMenuState = MENU_NONE;
+        } else if (key == Ui.KEY_ENTER || key == Ui.KEY_START) {
+            if (mMenuSel == 0) {
+                mMenuOpen = false;
+                mMenuState = MENU_NONE;
+            } else if (mMenuSel == 1) {
+                quitGame();
+            } else {
+                openColorMenu();
+            }
         }
         Ui.requestUpdate();
         return true;
@@ -94,7 +107,10 @@ class DoomView extends Ui.View {
         var n = mColorKeys.size();
         if (key == Ui.KEY_UP) { mMenuSel = (mMenuSel + n - 1) % n; }
         else if (key == Ui.KEY_DOWN) { mMenuSel = (mMenuSel + 1) % n; }
-        else if (key == Ui.KEY_MENU) { mMenuState = MENU_MAIN; mMenuSel = 0; }
+        else if (key == Ui.KEY_MENU || key == Ui.KEY_ESC) {
+            mMenuState = MENU_MAIN;
+            mMenuSel = 0;
+        }
         else if (key == Ui.KEY_ENTER || key == Ui.KEY_START) {
             var keyName = mColorKeys[mMenuSel];
             ColorSettings.setCurrentPaletteName(keyName);
@@ -122,7 +138,7 @@ class DoomView extends Ui.View {
         var idx = 0;
         var i;
         for (i = 0; i < mColorKeys.size(); i++) {
-            if (mColorKeys[i] == cur) { idx = i; break; }
+            if (mColorKeys[i].equals(cur)) { idx = i; break; }
         }
         mMenuSel = idx;
         Ui.requestUpdate();
@@ -207,19 +223,24 @@ class DoomView extends Ui.View {
             for (i = 0; i < mColorNames.size(); i++) {
                 var item = mColorNames[i];
                 if (i == mMenuSel) { item = "> " + item + " <"; }
-                drawTextC(dc, mx + mw / 2, my + 30 + i * 18, item);
+                drawTextC(dc, mx + mw / 2, my + 30 + i * 14, item);
             }
-            drawTextC(dc, mx + mw / 2, my + mh - 12, "MENU=Back  ENTER=Select");
+            drawTextC(dc, mx + mw / 2, my + mh - 12, "BACK=Back ENTER=Select");
         } else {
             drawTextC(dc, mx + mw / 2, my + 10, "PAUSED");
-            var items = ["RESUME", "QUIT", "COLORS"];
+            var items;
+            if (mIsColor) {
+                items = ["RESUME", "QUIT", "COLORS"];
+            } else {
+                items = ["RESUME", "QUIT"];
+            }
             var i;
             for (i = 0; i < items.size(); i++) {
                 var item = items[i];
                 if (i == mMenuSel) { item = "> " + item + " <"; }
                 drawTextC(dc, mx + mw / 2, my + 30 + i * 18, item);
             }
-            drawTextC(dc, mx + mw / 2, my + mh - 12, "MENU=Resume  ENTER=Select");
+            drawTextC(dc, mx + mw / 2, my + mh - 12, "BACK=Resume ENTER=Select");
         }
     }
 
